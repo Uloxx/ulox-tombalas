@@ -3,7 +3,7 @@
 	"id": "uloxtombalas",
 	"version": "${version}",
 	"name": "Ulox Tombala's",
-	"description": "Minecraft'ta tombala! /tombala start ile baslat, /tombala kart ile kartini ac.",
+	"description": "Minecraft'ta renkli tombala kagidi, G tusuyla acilan ekran ve admin paneli.",
 	"authors": [
 		"Ulox"
 	],
@@ -13,6 +13,9 @@
 	"entrypoints": {
 		"main": [
 			"com.ulox.tombalas.UloxTombalas"
+		],
+		"client": [
+			"com.ulox.tombalas.client.UloxTombalasClient"
 		]
 	},
 	"depends": {

@@ -1,27 +1,26 @@
-# Ulox Tombala's (Fabric, Minecraft 26.2)
+# Ulox Tombala's v1.1 (Fabric, Minecraft 26.2)
 
-Minecraft'ta gerçek kurallı tombala. 3 satır x 9 sütunluk kart (satırda 5 sayı), 1-90 arası sayılar,
-1. çinko, 2. çinko ve tombala ödülleri.
+Minecraft'ta gerçek tombala kağıdında oynar gibi oynayın: renkli kağıt, direkt sayılar,
+büyük çıkan sayı topu, 1-90 sayı tahtası, admin paneli ve kazanan animasyonu.
 
-## Jar'ı almak (kurulum gerekmez, GitHub derler)
-1. github.com'da yeni bir repo aç (public ya da private fark etmez).
-2. Bu zip'in içindeki **tüm dosyaları** repoya yükle (Add file > Upload files). `.github` klasörü de yüklenmeli!
-3. Repo'da **Actions** sekmesine gir. "build" işi kendiliğinden çalışır (2-3 dk). Çalışmadıysa: Actions > build > Run workflow.
-4. Yeşil tik olunca o çalıştırmaya tıkla, en alttaki **Ulox-Tombalas-jar** dosyasını indir, zip'i aç: içinden `ulox-tombalas-1.0.0.jar` çıkar.
-5. Kırmızı çarpı olursa: çalıştırmaya tıkla > build > hata satırlarını kopyalayıp Claude'a gönder.
+## ÖNEMLİ: Bu sürümde mod herkeste kurulu olmalı
+Ekran oyuncunun kendi bilgisayarında çizildiği için **oynayan herkes** aynı jar'ı `mods` klasörüne atmalı
+(Minecraft 26.2 + Fabric Loader + Fabric API 26.2).
 
-## Oynamak için
-- Minecraft **26.2** + **Fabric Loader** + **Fabric API (26.2)** kur.
-- `ulox-tombalas-1.0.0.jar` dosyasını `.minecraft/mods` klasörüne at.
-- Tek kişilik dünyada ya da LAN'a açarak oyna (arkadaşlarda mod şart değil, sunucu/host'ta olması yeterli).
+## Oyun
+- **G** tuşu: tombala ekranını açar/kapatır (ayarlardan tuşu değiştirebilirsin, "Ulox Tombala's" kategorisi).
+- Ekranda: renkli kağıdın (satırda 5 sayı), son çıkan sayı topu, önceki toplar, 1-90 tahtası.
+- Çıkan sayı senin kağıdındaysa kırmızı mühür basılır. Tam satır = altın çerçeve.
+- Çinko ve tombala olunca ekranda kazananın adı konfetiyle çıkar.
 
-## Komutlar
-- `/tombala start [saniye]` oyunu başlatır (varsayılan 5 sn'de bir sayı)
-- `/tombala kart` kartını açar (çıkan sayılar yeşil zümrüte döner)
-- `/tombala sayilar` çıkan sayıları listeler
-- `/tombala stop` oyunu durdurur
+## Admin paneli
+- Admin: komut yetkisi (op) olan oyuncular ve tek kişilik dünyanın sahibi.
+- LAN'da host'un admin olması için dünyayı LAN'a açarken **"Hile izni: Açık"** yap ya da `/op oyuncu` yaz.
+- G ekranının sağ altında admin'e özel **-  süre  +  BAŞLAT  DURDUR** butonları çıkar.
+
+## Yedek komutlar
+- `/tombala ekran` ekranı açar, `/tombala sayilar` çıkan sayıları yazar
+- `/tombala start [saniye]` ve `/tombala stop` (sadece admin)
 
 ## Ödüller
-- 1. çinko: 8 altın külçe
-- 2. çinko: 4 elmas
-- Tombala: 16 elmas + 1 nether yıldızı
+1. çinko 8 altın külçe, 2. çinko 4 elmas, tombala 16 elmas + 1 nether yıldızı.

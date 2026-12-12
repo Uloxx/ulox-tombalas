@@ -11,8 +11,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 
+/** Yedek komutlar. Asil kullanim oyunda G tusuyla acilan ekrandan. */
 public final class TombalaCommand {
 	private TombalaCommand() {
 	}
@@ -21,20 +22,23 @@ public final class TombalaCommand {
 		dispatcher.register(Commands.literal("tombala")
 				.executes(TombalaCommand::help)
 				.then(Commands.literal("start")
+						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
 						.executes(ctx -> start(ctx, 5))
 						.then(Commands.argument("saniye", IntegerArgumentType.integer(1, 60))
 								.executes(ctx -> start(ctx, IntegerArgumentType.getInteger(ctx, "saniye")))))
-				.then(Commands.literal("stop").executes(TombalaCommand::stop))
-				.then(Commands.literal("kart").executes(TombalaCommand::card))
+				.then(Commands.literal("stop")
+						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
+						.executes(TombalaCommand::stop))
+				.then(Commands.literal("ekran").executes(TombalaCommand::screen))
 				.then(Commands.literal("sayilar").executes(TombalaCommand::numbers)));
 	}
 
 	private static int help(CommandContext<CommandSourceStack> ctx) {
-		reply(ctx, TombalaGame.text("Ulox Tombala's komutları:", ChatFormatting.GOLD, true));
-		reply(ctx, TombalaGame.text("/tombala start [saniye]  - oyunu başlatır (varsayılan 5 sn)", ChatFormatting.YELLOW, false));
-		reply(ctx, TombalaGame.text("/tombala kart  - kartını açar", ChatFormatting.YELLOW, false));
-		reply(ctx, TombalaGame.text("/tombala sayilar  - çıkan sayıları gösterir", ChatFormatting.YELLOW, false));
-		reply(ctx, TombalaGame.text("/tombala stop  - oyunu durdurur", ChatFormatting.YELLOW, false));
+		reply(ctx, TombalaGame.text("Ulox Tombala's: oyunda G tuşuna bas, ekran açılır!", ChatFormatting.GOLD, true));
+		reply(ctx, TombalaGame.text("/tombala ekran  - ekranı açar (G tuşu çalışmazsa)", ChatFormatting.YELLOW, false));
+		reply(ctx, TombalaGame.text("/tombala sayilar  - çıkan sayıları yazar", ChatFormatting.YELLOW, false));
+		reply(ctx, TombalaGame.text("/tombala start [saniye]  - (admin) oyunu başlatır", ChatFormatting.YELLOW, false));
+		reply(ctx, TombalaGame.text("/tombala stop  - (admin) oyunu durdurur", ChatFormatting.YELLOW, false));
 		return 1;
 	}
 
@@ -56,13 +60,8 @@ public final class TombalaCommand {
 		return 1;
 	}
 
-	private static int card(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-		ServerPlayer player = ctx.getSource().getPlayerOrException();
-		if (!TombalaGame.isRunning() && !TombalaGame.hasCard(player.getUUID())) {
-			reply(ctx, TombalaGame.text("Şu an oyun yok. Başlatmak için: /tombala start", ChatFormatting.RED, false));
-			return 0;
-		}
-		TombalaGame.openCard(player);
+	private static int screen(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		TombalaGame.openScreenFor(ctx.getSource().getPlayerOrException());
 		return 1;
 	}
 

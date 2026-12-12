@@ -7,9 +7,12 @@ repositories {
 }
 
 loom {
+	splitEnvironmentSourceSets()
+
 	mods {
 		"uloxtombalas" {
 			sourceSet sourceSets.main
+			sourceSet sourceSets.client
 		}
 	}
 }

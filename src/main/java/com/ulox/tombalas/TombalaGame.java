@@ -12,22 +12,28 @@ import java.util.UUID;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+
+import com.ulox.tombalas.TombalaPackets.ActionPayload;
+import com.ulox.tombalas.TombalaPackets.StatePayload;
+import com.ulox.tombalas.TombalaPackets.WinPayload;
 
 /** Ulox Tombala's oyun mantigi (tek oyun, sunucu basina). */
 public final class TombalaGame {
 	private static final Random RANDOM = new Random();
+	private static final int CARD_COLORS = 12;
 
 	private static boolean running = false;
 	private static int intervalTicks = 100;
@@ -38,7 +44,7 @@ public final class TombalaGame {
 	private static final List<Integer> drawnOrder = new ArrayList<>();
 	private static final Set<Integer> drawn = new HashSet<>();
 	private static final Map<UUID, int[][]> cards = new HashMap<>();
-	private static final Map<UUID, SimpleContainer> views = new HashMap<>();
+	private static final Map<UUID, Integer> colors = new HashMap<>();
 
 	private TombalaGame() {
 	}
@@ -47,14 +53,6 @@ public final class TombalaGame {
 
 	public static boolean isRunning() {
 		return running;
-	}
-
-	public static boolean hasCard(UUID id) {
-		return cards.containsKey(id);
-	}
-
-	public static int drawnCount() {
-		return drawnOrder.size();
 	}
 
 	public static List<Integer> drawnNumbers() {
@@ -69,7 +67,53 @@ public final class TombalaGame {
 		drawnOrder.clear();
 		drawn.clear();
 		cards.clear();
-		views.clear();
+		colors.clear();
+	}
+
+	/** Admin: komut yetkisi (op) olanlar ya da tek kisilik dunyanin sahibi. */
+	public static boolean isAdmin(ServerPlayer player) {
+		if (player.createCommandSourceStack().permissions().hasPermission(Permissions.COMMANDS_MODERATOR)) {
+			return true;
+		}
+		MinecraftServer server = player.level().getServer();
+		return server != null && server.isSingleplayerOwner(new NameAndId(player.getGameProfile()));
+	}
+
+	// ------------------------------------------------------- ekrandan gelen istekler
+
+	public static void handleAction(ServerPlayer player, int action, int value) {
+		MinecraftServer server = player.level().getServer();
+		if (server == null) {
+			return;
+		}
+		switch (action) {
+			case TombalaPackets.ACTION_REQUEST -> {
+				if (running) {
+					ensureCard(player);
+				}
+				sendState(player, drawnArray(), TombalaPackets.EVENT_UPDATE);
+			}
+			case TombalaPackets.ACTION_START -> {
+				if (!isAdmin(player)) {
+					player.sendSystemMessage(text("Oyunu sadece admin başlatabilir.", ChatFormatting.RED, false));
+				} else if (running) {
+					player.sendSystemMessage(text("Oyun zaten sürüyor!", ChatFormatting.RED, false));
+				} else {
+					start(server, Math.max(1, Math.min(60, value)));
+				}
+			}
+			case TombalaPackets.ACTION_STOP -> {
+				if (!isAdmin(player)) {
+					player.sendSystemMessage(text("Oyunu sadece admin durdurabilir.", ChatFormatting.RED, false));
+				} else if (!running) {
+					player.sendSystemMessage(text("Şu an çalışan bir oyun yok.", ChatFormatting.RED, false));
+				} else {
+					stop(server);
+				}
+			}
+			default -> {
+			}
+		}
 	}
 
 	// ------------------------------------------------------------- baslat/durdur
@@ -83,22 +127,24 @@ public final class TombalaGame {
 		Collections.shuffle(pool, RANDOM);
 
 		intervalTicks = Math.max(1, seconds) * 20;
-		ticksLeft = 60; // ilk sayidan once 3 saniye bekle
+		ticksLeft = 80; // ilk sayidan once 4 saniye bekle
 		running = true;
 
 		broadcast(server, text("=== ULOX TOMBALA'S BAŞLADI! ===", ChatFormatting.GOLD, true));
-		broadcast(server, text("Her " + seconds + " saniyede bir sayı çekilecek. Kartını görmek için: /tombala kart", ChatFormatting.YELLOW, false));
+		broadcast(server, text("Her " + seconds + " saniyede bir sayı çekilecek. Ekran için: G tuşu", ChatFormatting.YELLOW, false));
 		broadcast(server, text("Ödül: 1. çinko, 2. çinko ve TOMBALA!", ChatFormatting.GRAY, false));
 
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			openCard(player);
+			ensureCard(player);
 			play(player, "UI_TOAST_CHALLENGE_COMPLETE", SoundEvents.LEVER_CLICK, 0.7f, 1.0f);
 		}
+		sync(server, TombalaPackets.EVENT_STARTED);
 	}
 
 	public static void stop(MinecraftServer server) {
 		reset();
 		broadcast(server, text("Tombala durduruldu.", ChatFormatting.RED, false));
+		sync(server, TombalaPackets.EVENT_STOPPED);
 	}
 
 	// ------------------------------------------------------------------- tick
@@ -119,6 +165,7 @@ public final class TombalaGame {
 		if (pool.isEmpty()) {
 			running = false;
 			broadcast(server, text("Sayılar bitti, tombala çıkmadı! Oyun sona erdi.", ChatFormatting.RED, true));
+			sync(server, TombalaPackets.EVENT_UPDATE);
 			return;
 		}
 
@@ -130,20 +177,11 @@ public final class TombalaGame {
 				.append(Component.literal(String.valueOf(n)).withStyle(ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD))
 				.append(Component.literal("  (" + drawnOrder.size() + "/90)").withStyle(ChatFormatting.DARK_GRAY)));
 
-		Component bar = Component.literal("Çıkan sayı: " + n).withStyle(ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			player.sendSystemMessage(bar, true);
 			play(player, "EXPERIENCE_ORB_PICKUP", SoundEvents.LEVER_CLICK, 0.8f, 1.0f);
 		}
 
-		// Acik olan kartlari guncelle
-		for (Map.Entry<UUID, SimpleContainer> entry : views.entrySet()) {
-			int[][] card = cards.get(entry.getKey());
-			if (card != null) {
-				render(entry.getValue(), card);
-			}
-		}
-
+		sync(server, TombalaPackets.EVENT_DRAW);
 		checkWinners(server);
 	}
 
@@ -151,12 +189,14 @@ public final class TombalaGame {
 
 	private static void checkWinners(MinecraftServer server) {
 		List<ServerPlayer> players = server.getPlayerList().getPlayers();
+		boolean changed = false;
 
 		if (cinko < 1) {
 			List<ServerPlayer> winners = withRows(players, 1);
 			if (!winners.isEmpty()) {
 				cinko = 1;
-				announce(server, "1. ÇİNKO!", ChatFormatting.GREEN, winners);
+				changed = true;
+				announce(server, 1, "1. ÇİNKO!", ChatFormatting.GREEN, winners);
 				for (ServerPlayer w : winners) {
 					give(w, new ItemStack(Items.GOLD_INGOT, 8));
 				}
@@ -168,7 +208,8 @@ public final class TombalaGame {
 			List<ServerPlayer> winners = withRows(players, 2);
 			if (!winners.isEmpty()) {
 				cinko = 2;
-				announce(server, "2. ÇİNKO!", ChatFormatting.AQUA, winners);
+				changed = true;
+				announce(server, 2, "2. ÇİNKO!", ChatFormatting.AQUA, winners);
 				for (ServerPlayer w : winners) {
 					give(w, new ItemStack(Items.DIAMOND, 4));
 				}
@@ -179,13 +220,18 @@ public final class TombalaGame {
 		List<ServerPlayer> tombala = withRows(players, 3);
 		if (!tombala.isEmpty()) {
 			running = false;
-			announce(server, "TOMBALA!", ChatFormatting.LIGHT_PURPLE, tombala);
+			changed = true;
+			announce(server, 3, "TOMBALA!", ChatFormatting.LIGHT_PURPLE, tombala);
 			for (ServerPlayer w : tombala) {
 				give(w, new ItemStack(Items.DIAMOND, 16));
 				give(w, new ItemStack(Items.NETHER_STAR, 1));
 			}
 			celebrate(server, "UI_TOAST_CHALLENGE_COMPLETE", 1.0f);
-			broadcast(server, text("Oyun bitti! Yeni oyun için: /tombala start", ChatFormatting.GRAY, false));
+			broadcast(server, text("Oyun bitti! Yeni oyun için ekrandan (G) başlat.", ChatFormatting.GRAY, false));
+		}
+
+		if (changed) {
+			sync(server, TombalaPackets.EVENT_UPDATE);
 		}
 	}
 
@@ -218,7 +264,7 @@ public final class TombalaGame {
 		return rows;
 	}
 
-	private static void announce(MinecraftServer server, String title, ChatFormatting color, List<ServerPlayer> winners) {
+	private static void announce(MinecraftServer server, int kind, String title, ChatFormatting color, List<ServerPlayer> winners) {
 		StringBuilder names = new StringBuilder();
 		for (ServerPlayer w : winners) {
 			if (names.length() > 0) {
@@ -228,6 +274,13 @@ public final class TombalaGame {
 		}
 		broadcast(server, Component.literal("*** " + title + " ").withStyle(color).withStyle(ChatFormatting.BOLD)
 				.append(Component.literal(names.toString()).withStyle(ChatFormatting.WHITE)));
+
+		WinPayload payload = new WinPayload(kind, names.toString());
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (ServerPlayNetworking.canSend(player, WinPayload.TYPE)) {
+				ServerPlayNetworking.send(player, payload);
+			}
+		}
 	}
 
 	private static void celebrate(MinecraftServer server, String soundField, float pitch) {
@@ -241,19 +294,55 @@ public final class TombalaGame {
 		player.getInventory().placeItemBackInInventory(stack);
 	}
 
-	// ------------------------------------------------------------------- kart
+	// ------------------------------------------------------------ oyuncu ekranlari
 
-	public static void openCard(ServerPlayer player) {
+	private static void ensureCard(ServerPlayer player) {
 		UUID id = player.getUUID();
-		int[][] card = cards.computeIfAbsent(id, key -> makeCard());
+		if (!cards.containsKey(id)) {
+			cards.put(id, makeCard());
+			colors.put(id, colors.size() % CARD_COLORS);
+		}
+	}
 
-		SimpleContainer view = new SimpleContainer(27);
-		render(view, card);
-		views.put(id, view);
+	private static int[] drawnArray() {
+		int[] array = new int[drawnOrder.size()];
+		for (int i = 0; i < array.length; i++) {
+			array[i] = drawnOrder.get(i);
+		}
+		return array;
+	}
 
-		player.openMenu(new SimpleMenuProvider(
-				(containerId, inventory, p) -> new TombalaMenu(containerId, inventory, view),
-				Component.literal("Ulox Tombala's - Kartın").withStyle(ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD)));
+	private static void sync(MinecraftServer server, int event) {
+		int[] drawnArr = drawnArray();
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			sendState(player, drawnArr, event);
+		}
+	}
+
+	/** Ekrani acmasi icin oyuncuya durumu yollar (komuttan kullanilir). */
+	public static void openScreenFor(ServerPlayer player) {
+		if (running) {
+			ensureCard(player);
+		}
+		sendState(player, drawnArray(), TombalaPackets.EVENT_OPEN);
+	}
+
+	private static void sendState(ServerPlayer player, int[] drawnArr, int event) {
+		if (!ServerPlayNetworking.canSend(player, StatePayload.TYPE)) {
+			return; // modu olmayan oyuncu
+		}
+		int[][] card = cards.get(player.getUUID());
+		int[] flat = new int[0];
+		if (card != null) {
+			flat = new int[27];
+			for (int r = 0; r < 3; r++) {
+				for (int c = 0; c < 9; c++) {
+					flat[r * 9 + c] = card[r][c];
+				}
+			}
+		}
+		int color = colors.getOrDefault(player.getUUID(), 0);
+		ServerPlayNetworking.send(player, new StatePayload(running, isAdmin(player), cinko, color, event, drawnArr, flat));
 	}
 
 	/**
@@ -314,31 +403,6 @@ public final class TombalaGame {
 			}
 		}
 		return card;
-	}
-
-	private static void render(SimpleContainer view, int[][] card) {
-		for (int r = 0; r < 3; r++) {
-			for (int c = 0; c < 9; c++) {
-				int n = card[r][c];
-				ItemStack stack;
-				if (n == 0) {
-					stack = ItemStack.EMPTY;
-				} else if (drawn.contains(n)) {
-					stack = named(new ItemStack(Items.EMERALD), String.valueOf(n), ChatFormatting.GREEN);
-				} else {
-					stack = named(new ItemStack(Items.PAPER), String.valueOf(n), ChatFormatting.WHITE);
-				}
-				view.setItem(r * 9 + c, stack);
-			}
-		}
-	}
-
-	private static ItemStack named(ItemStack stack, String name, ChatFormatting color) {
-		stack.set(DataComponents.CUSTOM_NAME, Component.literal(name)
-				.withStyle(color)
-				.withStyle(ChatFormatting.BOLD)
-				.withStyle(style -> style.withItalic(false)));
-		return stack;
 	}
 
 	// ------------------------------------------------------------ yardimcilar
